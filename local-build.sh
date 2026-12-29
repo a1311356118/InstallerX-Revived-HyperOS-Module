@@ -107,6 +107,7 @@ version=$VER
 versionCode=$CODE
 author=Nerder
 description=替换HyperOS系统安装器，自适应元模块挂载。\n安装器作者@wxxsfxyzm，模块基于ByteJuno二改，\n模块实现思路参考@桜_y、@Deepline
+updateJson=https://raw.githubusercontent.com/${LOCAL_REPO:-nerder-real/InstallerX-Revived-HyperOS-Module}/main/update.json
 EOF
 ZIP="$DIST/InstallerX-Revived-HyperOS-$VER.zip"
 rm -f "$ZIP"
