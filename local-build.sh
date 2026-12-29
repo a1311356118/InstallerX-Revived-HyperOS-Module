@@ -8,6 +8,7 @@
 #   export SIGNING_KEY_ALIAS=installerx
 #   export SIGNING_KEY_PASSWORD=***
 #   TAG=26.12.02dca3c ./local-build.sh
+#   TAG=26.12.02dca3c SUFFIX=FixMount ./local-build.sh   # 手动重建带后缀，产物 ...-26.12.02dca3c-FixMount.zip
 set -euo pipefail
 
 UPSTREAM=${UPSTREAM_REPO:-https://github.com/wxxsfxyzm/InstallerX-Revived.git}
@@ -15,6 +16,12 @@ TAG=${TAG:-26.12.02dca3c}
 APP_ID=com.miui.packageinstaller
 OFFSET=1000000000
 HERE=$(cd "$(dirname "$0")" && pwd)
+# 模块侧修订（与 CI 一致）：versionCode = OFFSET + 上游提交数*100 + rev（rev 取 0-99）
+# 版本名 = <TAG>（默认），本地要额外标记时用 SUFFIX=FixMount ./local-build.sh → <TAG>-FixMount
+REV=$(sed -n 's/^rev=//p' "$HERE/module-revision" 2>/dev/null | head -n 1 | tr -d ' \r')
+REV=${REV:-0}
+SUFFIX=${SUFFIX:-}
+VER="$TAG${SUFFIX:+-$SUFFIX}"
 DIST="$HERE/dist"
 mkdir -p "$DIST"
 
@@ -43,8 +50,9 @@ else
   mkdir -p upstream && tar -xzf upstream.tar.gz -C upstream --strip-components=1
   COMMITS="${UPSTREAM_COMMITS:-1677}"
 fi
-CODE=$((OFFSET + COMMITS))
-echo "上游 $TAG, 提交数 $COMMITS, versionCode=$CODE"
+CODE=$((OFFSET + COMMITS * 100 + REV))
+echo "上游 $TAG, 提交数 $COMMITS, 模块修订 $REV, 版本 $VER, versionCode=$CODE"
+if [ "$REV" -gt 99 ] 2>/dev/null; then echo "module-revision rev 必须 0-99（否则会撞上上游下一提交的 versionCode 段）"; exit 1; fi
 
 # 1) LauncherAlias 默认禁用（工作台/分身不显示图标；user 0 由 boot-completed.sh 开机完成后 pm enable --user 0）
 cd upstream
@@ -89,18 +97,18 @@ grep -q 'Android Debug' certs.txt && { echo "APK 是 debug 签名"; exit 1; }
 OUT="$WORK/out"
 mkdir -p "$OUT"
 cp -a "$HERE/module" "$OUT/module"
-DIR="$OUT/module/product/priv-app/MIUIPackageInstaller"
+DIR="$OUT/module/system/product/priv-app/MIUIPackageInstaller"
 mkdir -p "$DIR"
 cp "$APK" "$DIR/MIUIPackageInstaller.apk"
 cat > "$OUT/module/module.prop" <<EOF
 id=InstallX_HyperOS
 name=InstallX Revived For HyperOS
-version=$TAG
+version=$VER
 versionCode=$CODE
 author=Nerder
-description=替换HyperOS系统安装器，修复NoMount挂载。\n安装器作者@wxxsfxyzm，模块基于ByteJuno二改，参考@桜_y、@Deepline
+description=替换HyperOS系统安装器，自适应元模块挂载。\n安装器作者@wxxsfxyzm，模块基于ByteJuno二改，\n模块实现思路参考@桜_y、@Deepline
 EOF
-ZIP="$DIST/InstallerX-Revived-HyperOS-$TAG.zip"
+ZIP="$DIST/InstallerX-Revived-HyperOS-$VER.zip"
 rm -f "$ZIP"
 ( cd "$OUT/module" && zip -r9 "$ZIP" . >/dev/null )
 echo "完成：$ZIP"

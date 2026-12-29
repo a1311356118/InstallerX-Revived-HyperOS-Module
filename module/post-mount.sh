@@ -4,6 +4,7 @@
 MODDIR=${0%/*}
 NM=/data/adb/modules/nomount/bin/nm
 SRC="$MODDIR/product/priv-app/MIUIPackageInstaller/MIUIPackageInstaller.apk"
+[ -f "$SRC" ] || SRC="$MODDIR/system/product/priv-app/MIUIPackageInstaller/MIUIPackageInstaller.apk"
 V=/product/priv-app/MIUIPackageInstaller
 
 [ -x "$NM" ] || exit 0

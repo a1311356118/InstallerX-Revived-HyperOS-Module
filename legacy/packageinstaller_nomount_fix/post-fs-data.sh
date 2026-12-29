@@ -8,7 +8,7 @@ MODDIR=${0%/*}
 NM=/data/adb/modules/nomount/bin/nm
 SRC=/data/adb/modules/packageinstaller/product/priv-app/MIUIPackageInstaller/MIUIPackageInstaller.apk
 V=/product/priv-app/MIUIPackageInstaller
-LOG=/data/local/tmp/eta/logs/packageinstaller_nomount_fix.log
+LOG=/data/adb/InstallX_HyperOS/logs/packageinstaller_nomount_fix.log
 
 [ -x "$NM" ] || exit 0
 [ -f "$SRC" ] || exit 0
@@ -17,7 +17,7 @@ LOG=/data/local/tmp/eta/logs/packageinstaller_nomount_fix.log
 "$NM" rule add --whiteout "$V/MIUIPackageInstaller.apk" >/dev/null 2>&1
 "$NM" rule add "$V/InstallerX.apk" "$SRC" >/dev/null 2>&1
 
-mkdir -p /data/local/tmp/eta/logs 2>/dev/null
+mkdir -p /data/adb/InstallX_HyperOS/logs 2>/dev/null
 {
     echo "[post-fs-data] $(date)";
     ls -l "$V" 2>&1 | grep -E "APK|apk";

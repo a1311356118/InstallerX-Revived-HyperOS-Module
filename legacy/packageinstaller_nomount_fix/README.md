@@ -27,7 +27,7 @@ Failed to parse /product/priv-app/MIUIPackageInstaller: Split name null defined 
 ls -lai /product/priv-app/MIUIPackageInstaller/     # 只应 1 条 InstallerX.apk
 pm path com.miui.packageinstaller
 cmd package resolve-activity -a android.intent.action.INSTALL_PACKAGE
-cat /data/local/tmp/eta/logs/packageinstaller_nomount_fix.log
+cat /data/adb/InstallX_HyperOS/logs/packageinstaller_nomount_fix.log
 ```
 
 ## 前提与限制

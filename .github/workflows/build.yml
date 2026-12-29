@@ -13,6 +13,10 @@ on:
         description: 'Rebuild even if this upstream release was already built'
         type: boolean
         default: false
+      suffix:
+        description: 'Optional version suffix for manual rebuild without an upstream update (e.g. FixMount -> 26.12.02dca3c-FixMount.zip)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -26,9 +30,14 @@ concurrency:
 env:
   UPSTREAM: wxxsfxyzm/InstallerX-Revived
   APP_ID: com.miui.packageinstaller
-  # Added to upstream's versionCode (git commit count). Vendor installers carry their own
-  # versionCode (ColorOS 17: 17000001); when two system partitions ship the same package,
-  # PackageManager keeps the higher one, so ours has to outrank them.
+  # 版本规则：
+  #   自动构建（上游有新 release）：version = <上游 tag>，如 26.12.02dca3c
+  #   手动重建（上游没更新，workflow_dispatch 填 suffix）：version = <上游 tag>-<suffix>，如 26.12.02dca3c-FixMount
+  #   zip 名与 Release tag 都等于 version。
+  #   versionCode = 1000000000 + 上游提交数 * 100 + module-revision rev（rev 取 0-99）
+  #   改模块脚本/打包逻辑后：module-revision 的 rev +1 再提交，然后手动触发 Action 并填后缀；
+  #   KSU 在线更新只比较 versionCode，所以 rev 必须递增，否则不会提示更新。
+  # 偏移保证高于原厂/第三方安装器（ColorOS 17: 17000001）。
   VERSION_CODE_OFFSET: 1000000000
 
 jobs:
@@ -43,6 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_REF: ${{ inputs.ref }}
+          INPUT_SUFFIX: ${{ inputs.suffix }}
           FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
@@ -58,15 +68,31 @@ jobs:
           # Stable tags are plain numbers (26.09, 26.05.01); previews end with a commit hash.
           if echo "$TAG" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then FLAVOR=Stable; else FLAVOR=Preview; fi
 
+          REV=$(sed -n 's/^rev=//p' module-revision | head -n 1 | tr -d ' \r')
+          [ -n "$REV" ] || { echo "module-revision rev missing"; exit 1; }
+          echo "$REV" | grep -qE '^[0-9]{1,2}$' || { echo "module-revision rev must be 0-99"; exit 1; }
+
+          # 手动重建后缀：为空则用纯上游 tag（自动构建）；填写则生成 <tag>-<suffix>
+          SUFFIX=$(printf '%s' "${INPUT_SUFFIX:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          if [ -n "$SUFFIX" ]; then
+            printf '%s' "$SUFFIX" | grep -qE '^[A-Za-z0-9_][A-Za-z0-9._-]*$' || { echo "suffix may only contain letters, digits, dot, underscore, hyphen and must start with a letter/digit/underscore"; exit 1; }
+            VER="$TAG-$SUFFIX"
+          else
+            VER="$TAG"
+          fi
+
           SKIP=false
-          if [ "${FORCE:-false}" != "true" ] && gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already built"
+          if [ "${FORCE:-false}" != "true" ] && gh release view "$VER" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $VER already built"
             SKIP=true
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "rev=$REV" >> "$GITHUB_OUTPUT"
+          echo "suffix=$SUFFIX" >> "$GITHUB_OUTPUT"
           echo "flavor=$FLAVOR" >> "$GITHUB_OUTPUT"
           echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
-          echo "Upstream $TAG ($FLAVOR), skip=$SKIP"
+          echo "Upstream $TAG ($FLAVOR), module version $VER (rev $REV), skip=$SKIP"
 
       - name: Checkout upstream
         if: steps.up.outputs.skip != 'true'
@@ -91,14 +117,15 @@ jobs:
         if: steps.up.outputs.skip != 'true'
         env:
           FORCE: ${{ inputs.force }}
+          REV: ${{ steps.up.outputs.rev }}
         run: |
           set -euo pipefail
-          # Upstream versionCode is the git commit count, so it only grows along main.
-          CODE=$(( VERSION_CODE_OFFSET + $(git -C upstream rev-list --count HEAD) ))
+          # 版本号：1_000_000_000 + 上游提交数 * 100 + 模块修订 rev（改模块脚本时 rev +1）
+          CODE=$(( VERSION_CODE_OFFSET + $(git -C upstream rev-list --count HEAD) * 100 + REV ))
           LAST=$(jq -r '.versionCode // 0' update.json 2>/dev/null || echo 0)
           BUILD=true
           if [ "${FORCE:-false}" != "true" ] && [ "$CODE" -le "$LAST" ]; then
-            echo "Upstream versionCode $CODE is not newer than published $LAST"
+            echo "versionCode $CODE is not newer than published $LAST"
             BUILD=false
           fi
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
@@ -168,12 +195,13 @@ jobs:
           # 未预打包的新 miuix 版本会走 GitHub Packages；跨仓库读取需要 classic PAT（read:packages）。
           GITHUB_ACTOR: ${{ github.repository_owner }}
           GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          REV: ${{ steps.up.outputs.rev }}
         run: |
           set -euo pipefail
           echo "packages auth: user=$GITHUB_ACTOR token_len=${#GITHUB_TOKEN}"
           F=app/build.gradle.kts
           grep -q 'versionCode = project.getGitCommitCount()' "$F" || { echo "versionCode line not found in $F"; exit 1; }
-          sed -i "s/versionCode = project.getGitCommitCount()/versionCode = ${VERSION_CODE_OFFSET} + project.getGitCommitCount()/" "$F"
+          sed -i "s/versionCode = project.getGitCommitCount()/versionCode = ${VERSION_CODE_OFFSET} + project.getGitCommitCount() * 100 + ${REV}/" "$F"
           chmod +x ./gradlew
           ./gradlew "assemble${{ steps.up.outputs.flavor }}Release" -PAPP_ID="$APP_ID"
 
@@ -198,6 +226,7 @@ jobs:
         if: steps.ver.outputs.build == 'true'
         env:
           TAG: ${{ steps.up.outputs.tag }}
+          VER: ${{ steps.up.outputs.ver }}
           CODE: ${{ steps.ver.outputs.code }}
           FLAVOR: ${{ steps.up.outputs.flavor }}
         run: |
@@ -205,20 +234,20 @@ jobs:
           OUT=build/module
           rm -rf build && mkdir -p build
           cp -a module "$OUT"
-          DIR="$OUT/product/priv-app/MIUIPackageInstaller"
+          DIR="$OUT/system/product/priv-app/MIUIPackageInstaller"
           mkdir -p "$DIR"
           cp "${{ steps.apk.outputs.path }}" "$DIR/MIUIPackageInstaller.apk"
           cat > "$OUT/module.prop" <<EOF
           id=InstallX_HyperOS
           name=InstallX Revived For HyperOS
-          version=$TAG
+          version=$VER
           versionCode=$CODE
           author=Nerder
-          description=替换HyperOS系统安装器，修复NoMount挂载。\n安装器作者@wxxsfxyzm，模块基于ByteJuno二改，参考@桜_y、@Deepline
+          description=替换HyperOS系统安装器，自适应元模块挂载。\n安装器作者@wxxsfxyzm，模块基于ByteJuno二改，\n模块实现思路参考@桜_y、@Deepline
           updateJson=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/update.json
           EOF
           sed -i 's/^ *//' "$OUT/module.prop"
-          ZIP="InstallerX-Revived-HyperOS-$TAG.zip"
+          ZIP="InstallerX-Revived-HyperOS-$VER.zip"
           (cd "$OUT" && zip -r9 "../$ZIP" .)
           unzip -l "build/$ZIP"
           echo "zip=build/$ZIP" >> "$GITHUB_OUTPUT"
@@ -229,6 +258,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.up.outputs.tag }}
+          VER: ${{ steps.up.outputs.ver }}
+          REV: ${{ steps.up.outputs.rev }}
           CODE: ${{ steps.ver.outputs.code }}
           FLAVOR: ${{ steps.up.outputs.flavor }}
         run: |
@@ -240,28 +271,30 @@ jobs:
           # Make upstream's relative links and #PR refs resolve against the upstream repo.
           UPNOTES=$(printf '%s\n' "$UPNOTES" | sed -E "s@\(#([0-9]+)\)@([#\1](https://github.com/$UPSTREAM/pull/\1))@g")
           {
-            echo "## $TAG"
+            echo "## $VER"
             echo
             echo "$FLAVOR build of upstream [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG), APK versionCode $CODE."
+            echo
+            echo "模块修订 rev $REV（自适应元模块挂载、开机图标自愈、Action 自检与诊断、完整回退、卸载清理）。"
             echo
             echo "---"
             echo
             printf '%s\n' "$UPNOTES"
           } > changelog.md
-          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main $PRE \
-            --title "InstallerX Revived $TAG" --notes-file changelog.md \
+          gh release delete "$VER" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$VER" -R "$GITHUB_REPOSITORY" --target main $PRE \
+            --title "InstallerX Revived $VER" --notes-file changelog.md \
             "${{ steps.pack.outputs.zip }}"
 
-          jq -n --arg v "$TAG" --argjson c "$CODE" \
-            --arg z "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/${{ steps.pack.outputs.name }}" \
+          jq -n --arg v "$VER" --argjson c "$CODE" \
+            --arg z "https://github.com/$GITHUB_REPOSITORY/releases/download/$VER/${{ steps.pack.outputs.name }}" \
             --arg l "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/changelog.md" \
             '{version: $v, versionCode: $c, zipUrl: $z, changelog: $l}' > update.json
 
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add update.json changelog.md
-          git diff --cached --quiet || { git commit -m "Update to $TAG ($CODE)" && git pull --rebase && git push; }
+          git diff --cached --quiet || { git commit -m "Update to $VER ($CODE)" && git pull --rebase && git push; }
 
       - name: Prune old workflow runs (keep latest 2)
         if: always()
