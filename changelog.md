@@ -1,8 +1,8 @@
-## 26.12.02dca3c-FixMount
+## 26.12.2616556
 
-Preview build of upstream [26.12.02dca3c](https://github.com/wxxsfxyzm/InstallerX-Revived/releases/tag/26.12.02dca3c), APK versionCode 1000167701.
+Stable build of upstream [26.12.2616556](https://github.com/wxxsfxyzm/InstallerX-Revived/releases/tag/26.12.2616556), APK versionCode 1000168202.
 
-模块修订 rev 1（自适应元模块挂载、开机图标自愈、Action 自检与诊断、完整回退、卸载清理）。
+模块修订 rev 2（自适应元模块挂载、开机图标自愈、Action 自检与诊断、完整回退、卸载清理）。
 
 ---
 
@@ -15,10 +15,10 @@ Preview build of upstream [26.12.02dca3c](https://github.com/wxxsfxyzm/Installer
 - We appreciate any feedback!
 
 **更新日志（Changelog）:**
-- i18n: Translations update from Hosted Weblate ([#984](https://github.com/wxxsfxyzm/InstallerX-Revived/pull/984)) (Weblate (bot))
-- fix(installer): include data schemes and path in the preferred-installer filter ([#981](https://github.com/wxxsfxyzm/InstallerX-Revived/pull/981)) (huocai)
-- fix(deps): bump GitHub Actions dependencies (wxxsfxyzm)
-- refactor: apply ktlint 2 formatting (wxxsfxyzm)
-- fix(deps): run ktlint 2 outside Spotless (wxxsfxyzm)
+- i18n: Translations update from Hosted Weblate ([#988](https://github.com/wxxsfxyzm/InstallerX-Revived/pull/988)) (Weblate (bot))
+- feat: add select all to Miuix batch installs ([#990](https://github.com/wxxsfxyzm/InstallerX-Revived/pull/990)) (AradGangster1)
+- feat: make OS4 the only Miuix style ([#987](https://github.com/wxxsfxyzm/InstallerX-Revived/pull/987)) (wxxsfxyzm)
+- feat: offer retry when the system rejects an install (wxxsfxyzm)
+- fix: stop blaming the USB install switch for rejected installs (wxxsfxyzm)
 
-**Full Changelog:** [`26.09...26.12.02dca3c`](https://github.com/wxxsfxyzm/InstallerX-Revived/compare/26.09...26.12.02dca3c)
+**Full Changelog:** [`26.09...26.12.2616556`](https://github.com/wxxsfxyzm/InstallerX-Revived/compare/26.09...26.12.2616556)
