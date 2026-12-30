@@ -167,38 +167,67 @@ jobs:
             echo "storePassword=$SIGNING_STORE_PASSWORD"
           } > keystore.properties
 
-      - name: Restore miuix dependencies
+      - name: Resolve miuix version
+        id: miuix
         if: steps.ver.outputs.build == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # miuix 快照会随上游每次发布被覆盖（GitHub Packages 只保留最新一个 SNAPSHOT），
-          # 旧 tag 对应版本会 404；因此把构建所需的 miuix 制品预先打包成 deps-miuix-<version> release 资源，
-          # 构建前解压到 ~/.m2/repository，由上游 settings.gradle.kts 的 mavenLocal() 命中。
           V=$(sed -nE 's/^miuix[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' upstream/gradle/libs.versions.toml | head -n 1)
-          TAG="deps-miuix-${V%-SNAPSHOT}"
+          [ -n "$V" ] || { echo "miuix version not found in upstream/gradle/libs.versions.toml"; exit 1; }
           echo "miuix version: $V"
-          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.zip' -O /tmp/miuix-deps.zip --clobber
-            mkdir -p "$HOME/.m2/repository"
-            unzip -q -o /tmp/miuix-deps.zip -d "$HOME/.m2/repository"
-            echo "Restored miuix $V into ~/.m2/repository from release $TAG"
+          echo "ver=$V" >> "$GITHUB_OUTPUT"
+          # SNAPSHOT 版本形如 0.9.5-<commit>-SNAPSHOT，<commit> 即 compose-miuix-ui/miuix 的提交
+          if printf '%s' "$V" | grep -qE '^[0-9.]+-[0-9a-f]{7,40}-SNAPSHOT$'; then
+            HASH=$(printf '%s' "$V" | sed -E 's/^[0-9.]+-([0-9a-f]{7,40})-SNAPSHOT$/\1/')
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+            echo "Will build miuix $V from compose-miuix-ui/miuix@$HASH"
           else
-            echo "No vendored deps for $V (release $TAG missing); falling back to GitHub Packages"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Non-snapshot miuix version $V; resolved from upstream repositories"
           fi
+
+      - name: Cache miuix dependencies
+        id: miuix_cache
+        if: steps.ver.outputs.build == 'true' && steps.miuix.outputs.build == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/top/yukonga/miuix/kmp
+          key: miuix-${{ steps.miuix.outputs.ver }}-android-v1
+
+      - name: Build miuix dependencies from source
+        if: steps.ver.outputs.build == 'true' && steps.miuix.outputs.build == 'true' && steps.miuix_cache.outputs.cache-hit != 'true'
+        env:
+          MIUIX_VER: ${{ steps.miuix.outputs.ver }}
+          MIUIX_HASH: ${{ steps.miuix.outputs.hash }}
+        run: |
+          set -euo pipefail
+          # miuix 的 SNAPSHOT 会被上游每次发布覆盖（GitHub Packages 只保留最新一个），旧 tag 直接 404；
+          # 因此按版本号里的提交 hash 拉源码，把 Android 制品发布到 ~/.m2，由 mavenLocal() 命中。
+          echo "Building miuix $MIUIX_VER from compose-miuix-ui/miuix@$MIUIX_HASH"
+          rm -rf /tmp/miuix-src
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/compose-miuix-ui/miuix.git /tmp/miuix-src
+          git -C /tmp/miuix-src checkout --quiet "$MIUIX_HASH"
+          MODS="miuix-core miuix-squircle miuix-icons-symbol miuix-ui miuix-material miuix-blur miuix-glass miuix-preference miuix-nav"
+          TASKS=""
+          for m in $MODS; do TASKS="$TASKS :$m:publishAndroidPublicationToMavenLocal"; done
+          cd /tmp/miuix-src
+          chmod +x ./gradlew
+          ./gradlew -Pkotlin.internal.mpp.allowMultiplatformPublicationsOnUnsupportedHost=true $TASKS
+          AAR="$HOME/.m2/repository/top/yukonga/miuix/kmp/miuix-core-android/$MIUIX_VER/miuix-core-android-$MIUIX_VER.aar"
+          [ -f "$AAR" ] || { echo "miuix publish did not produce $AAR"; exit 1; }
+          echo "miuix $MIUIX_VER published to ~/.m2"
 
       - name: Build APK
         if: steps.ver.outputs.build == 'true'
         working-directory: upstream
         env:
-          # 未预打包的新 miuix 版本会走 GitHub Packages；跨仓库读取需要 classic PAT（read:packages）。
+          # miuix 已由 mavenLocal() 命中；这里保留凭据只是为了上游 settings.gradle.kts 的 GitHub Packages 仓库可被正常探测
           GITHUB_ACTOR: ${{ github.repository_owner }}
-          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REV: ${{ steps.up.outputs.rev }}
         run: |
           set -euo pipefail
-          echo "packages auth: user=$GITHUB_ACTOR token_len=${#GITHUB_TOKEN}"
           F=app/build.gradle.kts
           grep -q 'versionCode = project.getGitCommitCount()' "$F" || { echo "versionCode line not found in $F"; exit 1; }
           sed -i "s/versionCode = project.getGitCommitCount()/versionCode = ${VERSION_CODE_OFFSET} + project.getGitCommitCount() * 100 + ${REV}/" "$F"

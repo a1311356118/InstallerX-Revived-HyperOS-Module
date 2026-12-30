@@ -39,7 +39,8 @@ Actions secrets：
 | `SIGNING_STORE_PASSWORD` | 密钥库密码 |
 | `SIGNING_KEY_ALIAS` | 密钥别名（`installerx`） |
 | `SIGNING_KEY_PASSWORD` | 密钥密码（与密钥库密码相同） |
-| `GH_PACKAGES_TOKEN` | classic PAT，仅需 `read:packages`；仅在 miuix 依赖未预打包时用于从 GitHub Packages 拉取 |
+
+> 上游 InstallerX-Revived 依赖的 miuix UI 组件库以 `SNAPSHOT` 形式发布在 GitHub Packages，会被上游后续发布覆盖。CI 构建时会按 `libs.versions.toml` 里的提交 hash 自动拉取 `compose-miuix-ui/miuix` 源码、编译并发布到本地 Maven（带缓存），无需额外 secret 或依赖缓存 Release。
 
 ## 已知限制
 
