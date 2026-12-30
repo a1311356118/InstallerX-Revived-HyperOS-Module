@@ -144,8 +144,30 @@ ix_set_desc() {
   return 1
 }
 
+# 主用户 0 的桌面入口（LauncherAlias）当前是否可解析启用：启用返回 0
+# 注意：😋已生效 只看版本号，不代表图标已启用或应用能启动，所以单独查询
+ix_alias_enabled() {
+  if cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null \
+    | grep -q "${IX_PKG}/com\.rosan\.installer\.ui\.activity\.LauncherAlias"; then
+    return 0
+  fi
+  # 兜底：部分设备 query-activities 输出格式不同，再用 resolve-activity 试一次
+  cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$IX_PKG" 2>/dev/null \
+    | tail -n 1 | grep -q 'LauncherAlias'
+}
+
+# 安装器进程是否存活（用于判断发起启动后是否启动即崩溃）
+ix_proc_alive() {
+  if command -v pidof >/dev/null 2>&1; then
+    pidof "$IX_PKG" >/dev/null 2>&1
+  else
+    ps -A 2>/dev/null | grep -q "[ ]${IX_PKG}\$"
+  fi
+}
+
 # 开机完成后（boot-completed 阶段，或 service.sh 等待 boot_completed 后）：
-# 1) 有效（系统安装器版本 == 模块版本）时，幂等启用主用户图标（boot-completed.sh 常驻，不再自删）
+# 1) 有效（系统安装器版本 == 模块版本）时，幂等启用主用户图标（boot-completed.sh 常驻，不再自删）；
+#    启用后校验 LauncherAlias 是否真的可解析，失败重试（个别设备 boot-completed 刚到时 pm 未就绪）
 # 2) 回写模块描述：第一行只有状态（😋已生效 / 🧐未生效），后面接模块原描述
 ix_post_boot() {
   IX_PB_DIR="$1"
@@ -160,14 +182,24 @@ ix_post_boot() {
   esac
   [ -n "$IX_PB_BASE" ] || IX_PB_BASE="替换HyperOS系统安装器，自适应元模块挂载。\\n安装器作者@wxxsfxyzm，模块基于ByteJuno二改，\\n模块实现思路参考@桜_y、@Deepline"
   mkdir -p "$IX_LOG_DIR" 2>/dev/null
+  IX_PB_ALIAS=0
   if [ "$IX_EFFECTIVE" = "1" ]; then
-    pm enable --user 0 "$IX_PKG/com.rosan.installer.ui.activity.LauncherAlias" >/dev/null 2>&1
+    IX_PB_I=0
+    while [ "$IX_PB_I" -lt 3 ]; do
+      pm enable --user 0 "$IX_PKG/com.rosan.installer.ui.activity.LauncherAlias" >/dev/null 2>&1
+      if ix_alias_enabled; then
+        IX_PB_ALIAS=1
+        break
+      fi
+      IX_PB_I=$((IX_PB_I + 1))
+      [ "$IX_PB_I" -lt 3 ] && sleep 2
+    done
     ix_set_desc "$IX_PB_DIR" "😋已生效\\n${IX_PB_BASE}"
   else
     ix_set_desc "$IX_PB_DIR" "🧐未生效\\n${IX_PB_BASE}"
   fi
   printf '%s\n' "$IX_EFFECTIVE" > "$IX_DATA_DIR/.last_effective" 2>/dev/null
-  printf '[post-boot] %s effective=%s installed=%s module=%s\n' "$(date '+%m-%d %H:%M')" "$IX_EFFECTIVE" "${IX_CURVER:-?}" "${IX_MODVER:-?}" > "$IX_LOG_DIR/launcher_alias.log" 2>/dev/null
+  printf '[post-boot] %s effective=%s alias=%s installed=%s module=%s\n' "$(date '+%m-%d %H:%M')" "$IX_EFFECTIVE" "$IX_PB_ALIAS" "${IX_CURVER:-?}" "${IX_MODVER:-?}" > "$IX_LOG_DIR/launcher_alias.log" 2>/dev/null
   return 0
 }
 
@@ -207,7 +239,7 @@ ix_mm_diag() {
         ix_ui "    查内核补丁 / LKM"
       elif "$IX_NM" rule list 2>/dev/null | grep -q 'MIUIPackageInstaller\|InstallerX\.apk'; then
         ix_ui "  - NoMount 规则已存在（whiteout+注入）"
-        ix_ui "    需要 NoMount v2.4.1+"
+        ix_ui "    建议 NoMount v2.4.1+（whiteout 绕法兼容更早版本）"
       else
         ix_ui "  ! NoMount 已加载但无本模块规则："
         ix_ui "    看 skip_mount 与 nomount_fix 日志"

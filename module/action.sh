@@ -43,6 +43,13 @@ else
   echo "! 状态: 🧐未生效（系统 ${IX_CURVER:-未知}）"
   echo "  本模块 ${IX_MODVER:-未知}"
 fi
+if [ "$IX_EFFECTIVE" = "1" ]; then
+  if ix_alias_enabled; then
+    echo "- 桌面图标: 已启用（用户 0）"
+  else
+    echo "! 桌面图标: 未启用（LauncherAlias 未被启用）"
+  fi
+fi
 if [ -f "$IX_LOG_DIR/launcher_alias.log" ]; then
   IX_LAST="$(grep '\[post-boot\]' "$IX_LOG_DIR/launcher_alias.log" 2>/dev/null | tail -n 1)"
   [ -n "$IX_LAST" ] && echo "- 最近开机: $(printf '%s\n' "$IX_LAST" | sed 's/^\[post-boot\] //; s/ effective=.*//')"
@@ -56,15 +63,40 @@ echo " "
 OUT="$(am start -n "$ACT" 2>&1)"
 RC=$?
 echo "$OUT"
+ALIVE=0
+IX_W=0
+while [ "$IX_W" -lt 3 ]; do
+  if ix_proc_alive; then
+    ALIVE=1
+    break
+  fi
+  IX_W=$((IX_W + 1))
+  [ "$IX_W" -lt 3 ] && sleep 1
+done
 
 FAIL=0
 [ "$RC" -ne 0 ] && FAIL=1
 case "$OUT" in
   *Error*|*Exception*|*"does not exist"*|*"Unable to find explicit"*) FAIL=1 ;;
 esac
+if [ "$ALIVE" != "1" ]; then
+  echo "! 启动命令已发出，但安装器进程未存活（可能启动即崩溃）"
+  FAIL=1
+fi
 
 if [ "$FAIL" -eq 1 ] || [ "$IX_EFFECTIVE" != "1" ]; then
   echo
+  if [ "$ALIVE" != "1" ] && type logcat >/dev/null 2>&1; then
+    CRASH="$(logcat -d -b crash -t 200 2>/dev/null | grep -A8 -E 'Process: com\.(miui\.packageinstaller|rosan\.installer)|>>> com\.(miui\.packageinstaller|rosan\.installer)' | tail -n 12)"
+    if [ -n "$CRASH" ]; then
+      echo "最近崩溃日志:"
+      printf '%s\n' "$CRASH" | grep -v '^--$' | sed 's/^/  /'
+      echo "  （完整日志: logcat -b crash 或安装器缓存 logs/ 目录）"
+    fi
+  fi
+  if [ "$IX_EFFECTIVE" = "1" ] && ! ix_alias_enabled; then
+    echo "提示: 桌面图标未启用，可试 pm enable --user 0 ${PKG}/com.rosan.installer.ui.activity.LauncherAlias 或重启"
+  fi
   echo "最近一次刷入自检:"
   if [ -f "$IX_INSTALL_LOG" ]; then
     sed 's/^/  /' "$IX_INSTALL_LOG" 2>/dev/null

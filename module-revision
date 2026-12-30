@@ -2,4 +2,4 @@
 # versionCode = 1000000000 + 上游提交数 * 100 + rev（rev 取 0-99）
 # 改模块脚本/打包逻辑后：rev +1 再提交，然后手动触发 Action 并在 suffix 填本次后缀
 # 版本名 = <上游 tag>（自动构建）/ <上游 tag>-<suffix>（手动重建，如 26.12.02dca3c-FixMount）
-rev=1
+rev=2
