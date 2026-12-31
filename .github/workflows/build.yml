@@ -65,8 +65,13 @@ jobs:
           fi
           [ -n "$TAG" ] && [ "$TAG" != "null" ] || { echo "No upstream release found"; exit 1; }
 
-          # Stable tags are plain numbers (26.09, 26.05.01); previews end with a commit hash.
-          if echo "$TAG" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then FLAVOR=Stable; else FLAVOR=Preview; fi
+          # 以上游 release 的 prerelease 字段为准；上游 preview tag 也是纯数字（26.12.2616556），按 tag 形状猜会把 preview 误判为正式版
+          IS_PRE=$(gh api "repos/$UPSTREAM/releases/tags/$TAG" --jq '.prerelease' 2>/dev/null || echo "")
+          case "$IS_PRE" in
+            true)  FLAVOR=Preview ;;  # 上游 prerelease=true
+            false) FLAVOR=Stable ;;   # 上游正式版
+            *)     if echo "$TAG" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then FLAVOR=Stable; else FLAVOR=Preview; fi ;;  # API 查不到时回退
+          esac
 
           REV=$(sed -n 's/^rev=//p' module-revision | head -n 1 | tr -d ' \r')
           [ -n "$REV" ] || { echo "module-revision rev missing"; exit 1; }
