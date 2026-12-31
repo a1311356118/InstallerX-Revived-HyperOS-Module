@@ -2,7 +2,7 @@ name: Build module
 
 on:
   schedule:
-    - cron: '17 3 * * 1'   # 每周一 03:17 UTC 检查一次上游新 release；有更新才构建发布
+    - cron: '17 3 * * *'   # 每天 03:17 UTC 检查一次上游新 release；有更新才构建发布
   workflow_dispatch:
     inputs:
       ref:
