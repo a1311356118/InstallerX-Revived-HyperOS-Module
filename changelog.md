@@ -1,6 +1,6 @@
 ## 26.12.2616556
 
-Stable build of upstream [26.12.2616556](https://github.com/wxxsfxyzm/InstallerX-Revived/releases/tag/26.12.2616556), APK versionCode 1000168202.
+Preview build of upstream [26.12.2616556](https://github.com/wxxsfxyzm/InstallerX-Revived/releases/tag/26.12.2616556), APK versionCode 1000168202.
 
 模块修订 rev 2（自适应元模块挂载、开机图标自愈、Action 自检与诊断、完整回退、卸载清理）。
 
